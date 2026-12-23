@@ -900,7 +900,7 @@ var game=null, totals=[0,0,0,0], roundNo=1;
 var phase=[1,1,1,1];
 if(/[?&]p2=1/.test(location.search)) phase=[1,2,2,2];
 if(/[?&]p3=1/.test(location.search)) phase=[3,3,3,3];
-var selected=new Set(), hintIdx=-1, hintList=[];
+var selected=new Set(), hintIdx=-1, hintList=[], autoPassTimer=0;
 var displayPlay=null, trickMsg='', logLines=[];
 var busy=true, started=false, settled=false, paused=false, aiTimer=null;
 var lastSc=null, cheatBuf=[];
@@ -1239,6 +1239,13 @@ function renderControls(){
   $('playBtn').disabled=!r.ok;
   var canPass=game&&started&&!game.over&&game.turn===0&&!!game.table&&!busy;
   $('passBtn').disabled=!canPass;
+  /* 無牌可壓時自動 PASS，省一次按鍵 */
+  if(canPass && !autoPassTimer && hintCandidates(game.hands[0], game.table.ev).length===0){
+    autoPassTimer=setTimeout(function(){
+      autoPassTimer=0;
+      if(game&&started&&!game.over&&game.turn===0&&game.table&&!busy) doPass(0);
+    },600);
+  }
   $('hintBtn').disabled=!(game&&started&&!game.over&&game.turn===0&&!busy);
   $('clearBtn').disabled=selected.size===0;
   var rb=$('reasonBox');

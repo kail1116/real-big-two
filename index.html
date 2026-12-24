@@ -675,8 +675,8 @@ function leadScore(play, hand, ctx){
   else if(ev.n===2) score -= 13;
   else if(ev.key[0]<=6) score -= 9;               /* 小單張難出，先丟 */
   score += breakPenalty(play, hand) * 0.9;
-  if(ctx && ctx.nextCount<=2){                     /* 下家快出完：別餵單張 */
-    if(ev.n===1 && ev.key[0]<15) score += 120;
+  if(ctx && ctx.nextCount<=2){                     /* 下家快出完：別餵小單張；組合優先，其次大單張（別把勝利送給最後一張） */
+    if(ev.n===1) score += (15-ev.key[0])*12 + (ev.key[0]<=6?9:0);   /* 單張越大越好：3 最差、2 最好；抵銷通用小單張優先 */
     if(ev.n>=2) score -= 16;
   }
   if(hand.length<=6) score -= ev.n*4;              /* 尾盤衝刺清張數 */
@@ -895,11 +895,22 @@ var MOODS = {
 };
 
 /* ===== 狀態 ===== */
+var CHARS_ORIG=[CHARS[0],CHARS[1],CHARS[2],CHARS[3]];
+var charOrder=[0,1,2,3];
 var game=null, totals=[0,0,0,0], roundNo=1;
 /* Stage: 1=office 2=lingerie 3=nude+expressions; 1->2 at -250 (reset), 2->3 at -350 (reset), 3->2 at +100, 2->1 at +250; ?p2=1 / ?p3=1 force (testing) */
 var phase=[1,1,1,1];
 if(/[?&]p2=1/.test(location.search)) phase=[1,2,2,2];
 if(/[?&]p3=1/.test(location.search)) phase=[3,3,3,3];
+/* 每五局座位輪換：三女在 seats 1–3 循環換位，累計／階段／專屬CG 隨角色一起移動 */
+function rotateSeats(){
+  var c=CHARS[3]; CHARS[3]=CHARS[2]; CHARS[2]=CHARS[1]; CHARS[1]=c;
+  var t=phase[3]; phase[3]=phase[2]; phase[2]=phase[1]; phase[1]=t;
+  var g=totals[3]; totals[3]=totals[2]; totals[2]=totals[1]; totals[1]=g;
+  var v=CGV[3]; CGV[3]=CGV[2]; CGV[2]=CGV[1]; CGV[1]=v;
+  var o=charOrder[3]; charOrder[3]=charOrder[2]; charOrder[2]=charOrder[1]; charOrder[1]=o;
+  addLog('<b>座位輪換</b>：小葵、凜音、緋月交換座位！');
+}
 var selected=new Set(), hintIdx=-1, hintList=[], autoPassTimer=0;
 var displayPlay=null, trickMsg='', logLines=[];
 var busy=true, started=false, settled=false, paused=false, aiTimer=null;
@@ -1261,6 +1272,7 @@ function renderAll(){ renderPanels(); renderCenter(); renderHand(); renderContro
 
 /* ===== 流程 ===== */
 function startRound(){
+  if(roundNo>1 && (roundNo-1)%5===0) rotateSeats();   /* 第 6、11、16… 局開局前換座位 */
   var deck=shuffle(makeDeck());
   var hands=[[],[],[],[]];
   deck.forEach(function(c,i){ hands[i%4].push(c); });
@@ -1507,7 +1519,8 @@ $('soundBtn').addEventListener('click',function(){
 });
 /* ===== 存檔／讀檔（第十二輪） ===== */
 function saveGame(){
-  var data={v:1, ts:Date.now(), roundNo:roundNo, totals:totals, phase:phase,
+  var data={v:1, ts:Date.now(), roundNo:roundNo, totals:totals, phase:phase, charOrder:charOrder.slice(),
+    names:CHARS.map(function(c){return c.name;}),
     settled:settled, logLines:logLines.slice(-60), game:game};
   try{ localStorage.setItem(SAVE_KEY, JSON.stringify(data)); }catch(e){}
   addLog('<b>存檔完成</b>：第 '+roundNo+' 局、你的累計 '+totals[0]+' 點。');
@@ -1538,6 +1551,9 @@ function loadGame(){
   initAudio(); clearTimeout(aiTimer);
   $('settleOverlay').hidden=true; $('startOverlay').hidden=true;
   roundNo=d.roundNo; totals=d.totals; phase=d.phase; settled=!!d.settled;
+  if(d.charOrder){ for(var s=0;s<4;s++) CHARS[s]=CHARS_ORIG[d.charOrder[s]]; charOrder=d.charOrder.slice(); }
+  else if(d.names){ var co=[]; for(var s2=0;s2<4;s2++){ var idx=0; for(var q=0;q<4;q++) if(CHARS_ORIG[q].name===d.names[s2]) idx=q; co.push(idx); } for(var s3=0;s3<4;s3++) CHARS[s3]=CHARS_ORIG[co[s3]]; charOrder=co; }
+  else { for(var s4=0;s4<4;s4++) CHARS[s4]=CHARS_ORIG[s4]; charOrder=[0,1,2,3]; }   /* 舊存檔（無輪換欄位）：預設座位 */
   logLines=d.logLines||[];
   game=d.game; started=true;
   if(!game.played) game.played=playedFromLog(logLines);
@@ -1553,6 +1569,7 @@ $('saveBtn').addEventListener('click',function(){ if(game) saveGame(); });
 $('titleRestartBtn').addEventListener('click',function(){
   initAudio(); clearTimeout(aiTimer);
   roundNo=1; totals=[0,0,0,0];
+  for(var s=0;s<4;s++) CHARS[s]=CHARS_ORIG[s]; charOrder=[0,1,2,3];
   phase=/[?&]p3=1/.test(location.search)?[3,3,3,3]:(/[?&]p2=1/.test(location.search)?[1,2,2,2]:[1,1,1,1]);
   lastSc=null;
   $('settleOverlay').hidden=true;
